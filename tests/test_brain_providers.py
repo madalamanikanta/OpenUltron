@@ -53,6 +53,47 @@ def test_nvidia_endpoint_maps_omniroute_alias_and_prefix(monkeypatch):
     assert b._endpoint("nvidia/x/y")[2] == "nvidia/x/y"
 
 
+def test_unreachable_nemotron_uses_the_local_model(monkeypatch):
+    calls = []
+
+    def failed_provider(method, url, **kwargs):
+        calls.append((url, kwargs["json"]["model"]))
+        raise b.httpx.ConnectError("unreachable")
+
+    def local_fallback(_messages):
+        yield "Local fallback."
+        return {"role": "assistant", "content": "Local fallback."}
+
+    monkeypatch.setattr(b, "CLOUD_MODEL", "nvidia/nemotron-3.5-lightning-30b-a3b")
+    monkeypatch.setattr(
+        b,
+        "_endpoint",
+        lambda model: (
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            {"Authorization": "Bearer test-key"},
+            model,
+        ),
+    )
+    monkeypatch.setattr(b.httpx, "stream", failed_provider)
+    monkeypatch.setattr(b, "_local_stream", local_fallback)
+
+    chunks = list(
+        b._chat_stream(
+            [{"role": "user", "content": "hi"}],
+            own_browser=False,
+            model=b.CLOUD_MODEL,
+        )
+    )
+
+    assert chunks == ["Local fallback."]
+    assert calls == [
+        (
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+        )
+    ]
+
+
 def test_paid_providers_that_refuse_a_temperature_never_get_one(monkeypatch):
     sent = {}
 

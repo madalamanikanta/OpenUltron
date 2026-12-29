@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -44,3 +45,31 @@ def test_recent_question_can_be_approved(approved):
 def test_old_question_is_dropped(approved):
     assert not approved(ultron_brain.PENDING_SECONDS + 1)
     assert "c" not in ultron_brain._DRAFTS
+
+
+def test_risky_pc_action_waits_for_confirmation_and_no_cancels(monkeypatch):
+    from ultron import owner_lock
+
+    executed = []
+    mod = SimpleNamespace(
+        NAMES={"close_app"},
+        __name__="ultron.server.pc_control",
+        run=lambda *_: {
+            "confirm": "Close Notepad? Say yes or no.",
+            "action": "close_app",
+            "args": {"app": "Notepad"},
+        },
+        execute=lambda *args: executed.append(args) or "Closed.",
+    )
+    monkeypatch.setattr(owner_lock, "allowed", lambda _name: True)
+    monkeypatch.setattr(ultron_brain, "_modules", lambda: [mod])
+    ultron_brain._DRAFTS.clear()
+
+    prepared = ultron_brain._run_tool_raw("c", "close_app", {}, "Close Notepad")
+
+    assert prepared == "Prepared but NOT done yet; the user must confirm."
+    assert executed == []
+    assert ultron_brain._approved("c", ultron_brain._DRAFTS.pop("c"), "no") == (
+        "Okay, cancelled."
+    )
+    assert executed == []
