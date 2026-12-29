@@ -42,6 +42,17 @@ def _running(app: str) -> int | None:
     return app_window(app)
 
 
+def _wait_for_app(app: str, timeout: float = 10.0) -> bool:
+    """Wait briefly for an app's visible window after asking Windows to open it."""
+    deadline = time.monotonic() + timeout
+    while True:
+        if _running(app) or (_MAC and _match_processes(app)):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+
+
 def _switch_to_tab(site: str) -> bool:
     try:
         from ultron.server.desktop_control import switch_to_tab
@@ -361,10 +372,16 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             from ultron.server.desktop_control import focus
 
             focus(hwnd)
-            return f"{target} was already open; I brought it to the front."
+            if _running(key):
+                return f"{target} is open."
+            return f"I couldn't verify that {target} is open."
         if key in _ALIASES and not _MAC:  # the list holds Windows targets
             open_path(_ALIASES[key])  # a fixed allow-list target
-            return f"Opened {target}."
+            return (
+                f"Opened {target}."
+                if _wait_for_app(key)
+                else f"I couldn't verify that {target} opened."
+            )
         lnks = _start_menu_shortcuts()
         hit = lnks.get(key)
         if hit is None:
@@ -379,7 +396,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             hit = partial[0] if partial else None
         if hit:
             open_path(str(hit))  # noqa: S606 -- a Start Menu shortcut / installed app
-            return f"Opened {hit.stem}."
+            return (
+                f"Opened {hit.stem}."
+                if _wait_for_app(hit.stem)
+                else f"I couldn't verify that {hit.stem} opened."
+            )
         return f"I couldn't find an app called {target} on this PC."
 
     if name == "open_website":
@@ -499,6 +520,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
 
     if action == "close_app":
         procs = _match_processes(args["name"])
+        if not procs:
+            return f"I couldn't close {args['name']}: no matching app is running."
         for p in procs:
             try:
                 p.terminate()
@@ -508,7 +531,8 @@ def execute(action: str, args: dict[str, Any]) -> str:
         return (
             f"Closed {args['name']}."
             if not alive
-            else f"Asked {args['name']} to close; {len(alive)} process(es) are still running."
+            else f"I couldn't verify that {args['name']} closed; "
+            f"{len(alive)} process(es) are still running."
         )
 
     if action == "clean_temp":

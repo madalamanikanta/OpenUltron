@@ -633,7 +633,51 @@ def open_folder(name: str, number: int = 0) -> str:
         os.startfile(folder)  # type: ignore[attr-defined]
     except OSError:
         return f"Windows couldn't open {_show(folder)}."
+    if not _wait_for_folder(folder):
+        return f"I couldn't verify that {_show(folder)} opened in File Explorer."
     return f"Opened {_show(folder)}."
+
+
+def _folder_is_open(folder: Path) -> bool:
+    """Verify an Explorer address bar contains the exact requested folder path."""
+    try:
+        import uiautomation as auto
+        from comtypes import COMError
+
+        from ultron.server.desktop_control import _windows
+    except ImportError:
+        return False
+
+    expected = os.path.normcase(os.path.normpath(str(folder)))
+    with auto.UIAutomationInitializerInThread():
+        for hwnd in _windows({"explorer"}):
+            try:
+                stack = [auto.ControlFromHandle(hwnd)]
+                while stack:
+                    control = stack.pop()
+                    if (
+                        control.ControlTypeName in {"EditControl", "ComboBoxControl"}
+                        and str(control.Name or "").casefold()
+                        in {"address", "address bar"}
+                    ):
+                        pattern = control.GetValuePattern()
+                        value = pattern.Value if pattern is not None else ""
+                        if os.path.normcase(os.path.normpath(value)) == expected:
+                            return True
+                    stack.extend(control.GetChildren())
+            except COMError:
+                continue
+    return False
+
+
+def _wait_for_folder(folder: Path, timeout: float = 10.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        if _folder_is_open(folder):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
 
 
 def _clipboard() -> str:
