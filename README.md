@@ -56,6 +56,14 @@ You can use either one alone. If you have both, [link them](#pc-and-phone-togeth
 
 ---
 
+## JARVIS demo (personal fork)
+
+This personal demo is based on [OpenUltron](https://github.com/codeWithNitish01/OpenUltron), built on Stanford's [OpenJarvis](https://github.com/open-jarvis/OpenJarvis). My addition is opening a folder by name.
+
+Try: "What's the weather in Hyderabad?", "Open Notepad", "Open the folder named OpenUltron", or "Remind me in 1 minute to drink water." For closing Notepad, say "Close Notepad", answer "no" to keep it open, then ask again and answer "yes" to close it.
+
+**Not verified in this demo:** screen reading and voice input/output.
+
 ## Everything it does
 
 | | 💻 **PC** | 📱 **Phone** |
