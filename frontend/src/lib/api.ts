@@ -794,8 +794,12 @@ export async function sendAgentMessage(
     try {
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+        if (done) {
+          buffer += decoder.decode();
+          if (buffer) buffer += '\n';
+        } else {
+          buffer += decoder.decode(value, { stream: true });
+        }
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
         for (const line of lines) {
@@ -860,8 +864,11 @@ export async function sendAgentMessage(
             /* skip malformed chunks */
           }
         }
+        if (done) break;
       }
-    } catch { /* stream ended */ }
+    } finally {
+      reader.releaseLock();
+    }
 
     callbacks?.onDone?.(fullContent, lastUsage, lastTelemetry);
 

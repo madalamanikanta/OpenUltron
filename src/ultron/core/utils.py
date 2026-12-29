@@ -13,6 +13,7 @@ import signal
 import subprocess
 import time
 import webbrowser
+from pathlib import Path
 
 
 def _windows_process_alive(pid: int) -> bool:
@@ -95,18 +96,55 @@ def get_python_executable() -> str:
     return shutil.which("python3") or shutil.which("python") or "python3"
 
 
-def open_browser(url: str) -> None:
-    """Open *url* in the user's default browser, with a Windows fast-path.
+def _find_chrome() -> str | None:
+    """Find a Chrome executable without requiring it to be on PATH."""
+    for name in ("chrome", "chrome.exe", "google-chrome", "google-chrome-stable"):
+        executable = shutil.which(name)
+        if executable:
+            return executable
 
-    :func:`webbrowser.open` is the cross-platform default, but on Windows it
-    sometimes blocks or fails inside a console host. :func:`os.startfile`
-    hands the URL to the OS shell and returns immediately. We try that first
-    on Windows and fall back to :func:`webbrowser.open` if it fails.
+    if platform.system() == "Windows":
+        roots = (
+            os.environ.get("PROGRAMFILES"),
+            os.environ.get("PROGRAMFILES(X86)"),
+            os.environ.get("LOCALAPPDATA"),
+        )
+        for root in roots:
+            if root:
+                candidate = Path(root) / "Google" / "Chrome" / "Application" / "chrome.exe"
+                if candidate.is_file():
+                    return str(candidate)
+    elif platform.system() == "Darwin":
+        for candidate in (
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path.home() / "Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        ):
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def open_browser(url: str, *, app_mode: bool = False) -> None:
+    """Prefer Google Chrome; fall back to the user's default browser.
+
+    Chrome is launched with an argument list (not through a shell) so URL query
+    strings cannot be interpreted as commands. The OS default is used if Chrome
+    is not installed or refuses to launch. ``app_mode`` opens a Chrome app
+    window without browser chrome when the caller needs an app-like window.
     """
+    chrome = _find_chrome()
+    if chrome:
+        try:
+            command = [chrome, f"--app={url}"] if app_mode else [chrome, url]
+            if app_mode:
+                command.append("--window-size=1280,820")
+            subprocess.Popen(command, close_fds=True)
+            return
+        except OSError:
+            pass
+
     if platform.system() == "Windows":
         try:
-            # Not ``cmd /c start "" URL``: cmd.exe would read each ``&`` in
-            # the query string as a command separator and truncate the URL.
             os.startfile(url)  # type: ignore[attr-defined]
             return
         except Exception:  # noqa: BLE001 - any launch failure -> fall back

@@ -52,12 +52,45 @@ const DEFAULTS: PhoneLink = {
   gemmaFirst: false,
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function parseLink(value: unknown): PhoneLink {
+  if (!isRecord(value)) return DEFAULTS;
+  const providers: Provider[] = ['nvidia', 'openrouter', 'google', 'claude', 'openai'];
+  const validProviders = new Set<string>(providers);
+  return {
+    ...DEFAULTS,
+    ...value,
+    address: typeof value.address === 'string' ? value.address : DEFAULTS.address,
+    key: typeof value.key === 'string' ? value.key : DEFAULTS.key,
+    cloudBase: typeof value.cloudBase === 'string' ? value.cloudBase : DEFAULTS.cloudBase,
+    cloudKey: typeof value.cloudKey === 'string' ? value.cloudKey : DEFAULTS.cloudKey,
+    cloudModel: typeof value.cloudModel === 'string' ? value.cloudModel : DEFAULTS.cloudModel,
+    standalone: typeof value.standalone === 'boolean' ? value.standalone : DEFAULTS.standalone,
+    nvidia: typeof value.nvidia === 'string' ? value.nvidia : DEFAULTS.nvidia,
+    openrouter: typeof value.openrouter === 'string' ? value.openrouter : DEFAULTS.openrouter,
+    google: typeof value.google === 'string' ? value.google : DEFAULTS.google,
+    claude: typeof value.claude === 'string' ? value.claude : DEFAULTS.claude,
+    openai: typeof value.openai === 'string' ? value.openai : DEFAULTS.openai,
+    paid: value.paid === 'claude' || value.paid === 'openai' || value.paid === 'other'
+      ? value.paid
+      : '',
+    off: Array.isArray(value.off)
+      ? value.off.filter((provider): provider is Provider =>
+          typeof provider === 'string' && validProviders.has(provider),
+        )
+      : [],
+    gemmaFirst: typeof value.gemmaFirst === 'boolean' ? value.gemmaFirst : DEFAULTS.gemmaFirst,
+  };
+}
+
 export const onPhone = (): boolean => isTauri() && /Android/i.test(navigator.userAgent);
 
 export function loadLink(): PhoneLink {
   try {
-    const raw = JSON.parse(localStorage.getItem(LINK) || '{}') as Partial<PhoneLink>;
-    return useVault() ? { ...DEFAULTS, ...raw, ...getLinkSecrets() } : { ...DEFAULTS, ...raw };
+    const raw = parseLink(JSON.parse(localStorage.getItem(LINK) || '{}'));
+    return useVault() ? { ...raw, ...getLinkSecrets() } : raw;
   } catch {
     return DEFAULTS;
   }
@@ -113,7 +146,18 @@ export type HistoryEntry = { id: string; ts: number; role: 'user' | 'ultron'; te
 
 function readQueue(): HistoryEntry[] {
   try {
-    return JSON.parse(localStorage.getItem(QUEUE) || '[]');
+    const parsed: unknown = JSON.parse(localStorage.getItem(QUEUE) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is HistoryEntry =>
+        isRecord(entry) &&
+        typeof entry.id === 'string' &&
+        typeof entry.ts === 'number' &&
+        Number.isFinite(entry.ts) &&
+        (entry.role === 'user' || entry.role === 'ultron') &&
+        typeof entry.text === 'string' &&
+        (entry.from === undefined || typeof entry.from === 'string'),
+    );
   } catch {
     return [];
   }

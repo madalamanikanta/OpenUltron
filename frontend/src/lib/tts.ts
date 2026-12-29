@@ -35,6 +35,8 @@ let objectUrl: string | null = null;
 let controller: AbortController | null = null;
 let token = 0;
 let healthProbe: Promise<void> | null = null;
+let healthCheckedAt = 0;
+const HEALTH_CACHE_MS = 30_000;
 
 /** Only a stream ending in the active conversation may trigger autoplay. */
 export function shouldAutoplayFinishedReply(
@@ -83,7 +85,10 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
   autoSpokenId: null,
 
   ensureHealth: () => {
-    if (healthProbe) return healthProbe;
+    if (healthProbe && Date.now() - healthCheckedAt < HEALTH_CACHE_MS) {
+      return healthProbe;
+    }
+    healthCheckedAt = Date.now();
     healthProbe = fetchTtsHealth()
       .then((health) => {
         set({ available: health.available });
@@ -159,6 +164,7 @@ export function __resetTtsForTests(): void {
   teardown();
   token = 0;
   healthProbe = null;
+  healthCheckedAt = 0;
   useTtsStore.setState({
     state: 'idle',
     speakingId: null,

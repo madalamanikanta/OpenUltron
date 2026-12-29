@@ -26,20 +26,28 @@ export async function* streamChat(
     throw new Error(`Chat request failed: ${response.status}`);
   }
 
-  const reader = response.body!.getReader();
+  if (!response.body) {
+    throw new Error('Chat response did not include a stream body');
+  }
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let currentEvent: string | undefined;
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) {
+          buffer += '\n';
+        }
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
 
-      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-
-      let currentEvent: string | undefined;
 
       for (const line of lines) {
         if (line.startsWith('event: ')) {
@@ -53,6 +61,7 @@ export async function* streamChat(
           currentEvent = undefined;
         }
       }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();
@@ -78,16 +87,25 @@ export async function* streamResearch(
     throw new Error(`Research request failed: ${response.status}`);
   }
 
-  const reader = response.body!.getReader();
+  if (!response.body) {
+    throw new Error('Research response did not include a stream body');
+  }
+  const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        buffer += decoder.decode();
+        if (buffer) {
+          buffer += '\n';
+        }
+      } else {
+        buffer += decoder.decode(value, { stream: true });
+      }
 
-      buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
@@ -103,6 +121,7 @@ export async function* streamResearch(
           // skip malformed chunks
         }
       }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();

@@ -18,7 +18,6 @@ import stat
 import sys
 import tempfile
 import time
-import webbrowser
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -26,7 +25,7 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
-from ultron.core.utils import open_path
+from ultron.core.utils import open_browser, open_path
 
 _MAC = sys.platform == "darwin"
 
@@ -389,7 +388,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "Nothing to open."
         looks_url = "." in raw.split()[0] and " " not in raw
         if not looks_url:
-            webbrowser.open(f"https://www.google.com/search?q={quote_plus(raw)}")
+            open_browser(f"https://www.google.com/search?q={quote_plus(raw)}")
             return f"Searching Google for {raw}."
         url = raw if raw.startswith(("http://", "https://")) else f"https://{raw}"
         host = (urlparse(url).hostname or "").lower()
@@ -405,10 +404,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         ):  # no duplicate tabs
             return (
                 f"{host} is already open in the user's browser. Use desktop_elements and "
-                "desktop_click with app 'Edge' to read or click on it."
+                "desktop_click with app 'Chrome' to read or click on it."
             )
         if base.split(".")[0] in said.lower() or base in said.lower():
-            webbrowser.open(url)
+            open_browser(url)
             _OPENED[base] = time.monotonic()
             return f"Opened {host}."
         # Not named by the user: could be injected (data exfiltration via URL).
@@ -495,7 +494,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run a user-approved action prepared by run()."""
     if action == "open_url":
-        webbrowser.open(args["url"])
+        open_browser(args["url"])
         return f"Opened {urlparse(args['url']).hostname}."
 
     if action == "close_app":

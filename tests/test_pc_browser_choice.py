@@ -1,4 +1,4 @@
-"""Ultron opens a site in the user's Edge once, not a new tab each time."""
+"""Ultron opens a site in Chrome once, not a new tab each time."""
 
 import sys
 
@@ -9,7 +9,7 @@ from ultron.server import pc_control
 
 def test_open_website_does_not_reopen_the_same_site(monkeypatch):
     opened = []
-    monkeypatch.setattr(pc_control.webbrowser, "open", opened.append)
+    monkeypatch.setattr(pc_control, "open_browser", opened.append)
     monkeypatch.setattr(pc_control, "_OPENED", {})
     monkeypatch.setattr(pc_control, "_showing", lambda site: False)
     # Don't look at (or switch) the real browser's tabs on the PC running the test.

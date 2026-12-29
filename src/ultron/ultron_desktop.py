@@ -31,7 +31,6 @@ import subprocess
 import sys
 import threading
 import time
-import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -40,6 +39,7 @@ import numpy as np
 
 from ultron import voice_id
 from ultron.core.paths import get_config_dir
+from ultron.core.utils import open_browser
 
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
@@ -823,23 +823,8 @@ class Ears:
 
 # -- HUD window + floating widget ------------------------------------------------------------------
 
-EDGE = next(
-    (
-        p
-        for p in (
-            Path(os.environ.get("ProgramFiles(x86)", ""))
-            / "Microsoft/Edge/Application/msedge.exe",
-            Path(os.environ.get("ProgramFiles", ""))
-            / "Microsoft/Edge/Application/msedge.exe",
-        )
-        if p.is_file()
-    ),
-    None,
-)
-
-
 def _hud_window() -> int:
-    """The open HUD app window (Edge, titled just "Ultron"), or 0."""
+    """The open HUD app window (Chrome, titled just "Ultron"), or 0."""
     from ctypes import wintypes
 
     user32, found = ctypes.windll.user32, []
@@ -922,14 +907,8 @@ def open_hud() -> None:
                 time.sleep(1)
             if _focus_hud():
                 return
-            if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
-                subprocess.Popen(
-                    [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep
-                    creationflags=NOWIN,
-                )
-            else:
-                webbrowser.open(url)
-            # Keep the guard briefly until Edge creates its window so rapid clicks don't duplicate it.
+            open_browser(url, app_mode=True)
+            # Keep the guard briefly until Chrome creates its window so rapid clicks don't duplicate it.
             for _ in range(20):
                 if _hud_window():
                     break
@@ -1384,7 +1363,7 @@ class UltronApp:
             pystray.Menu.SEPARATOR,
             Item(
                 "Support Ultron",
-                lambda *_: webbrowser.open(
+                lambda *_: open_browser(
                     "https://github.com/codeWithNitish01/OpenUltron#support-ultron"
                 ),
             ),

@@ -22,6 +22,12 @@ function applyTheme() {
     } else if (theme === 'light') {
       document.documentElement.classList.add('light');
       document.documentElement.classList.remove('dark');
+    } else {
+      document.documentElement.classList.toggle(
+        'dark',
+        window.matchMedia('(prefers-color-scheme: dark)').matches,
+      );
+      document.documentElement.classList.remove('light');
     }
   } catch { /* use system default */ }
 }

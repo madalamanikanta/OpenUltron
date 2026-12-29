@@ -104,6 +104,13 @@ def test_load_keys_strips_enclosing_quotes(tmp_path, monkeypatch):
     assert keys["OPENROUTER_API_KEY"] == "sk-or-test"
 
 
+def test_load_keys_includes_nvidia_process_environment(monkeypatch):
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-key")
+
+    assert cloud_router._load_keys()["NVIDIA_API_KEY"] == "nvapi-test-key"
+
+
 def test_load_keys_utf8_with_unicode_comments(tmp_path, monkeypatch):
     env_file = tmp_path / "cloud-keys.env"
     env_file.write_text(

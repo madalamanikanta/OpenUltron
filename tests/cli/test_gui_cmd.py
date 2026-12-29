@@ -39,7 +39,7 @@ def test_gui_custom_ports_use_project_root_and_same_origin_proxy(
         mock.patch.object(
             gui_cmd, "_wait_for_port", return_value=True
         ) as wait_for_port,
-        mock.patch.object(gui_cmd.webbrowser, "open") as open_browser,
+        mock.patch.object(gui_cmd, "open_browser") as open_browser,
         mock.patch.dict(os.environ, {"VITE_API_URL": "http://stale.example"}),
     ):
         result = CliRunner().invoke(

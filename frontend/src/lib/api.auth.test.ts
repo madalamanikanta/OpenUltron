@@ -134,6 +134,51 @@ describe('managed agent channels', () => {
   });
 });
 
+describe('streaming managed agent messages', () => {
+  it('keeps the final unterminated SSE data line', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            'data: {"choices":[{"delta":{"content":"finished"}}]}',
+          ),
+        );
+        controller.close();
+      },
+    });
+    fetchMock.mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    const { sendAgentMessage } = await freshApi();
+
+    const result = await sendAgentMessage('agent-1', 'hello');
+
+    expect(result.content).toBe('finished');
+  });
+
+  it('propagates a stream read failure instead of reporting success', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error('connection lost'));
+      },
+    });
+    fetchMock.mockResolvedValue(
+      new Response(body, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    );
+    const { sendAgentMessage } = await freshApi();
+
+    await expect(sendAgentMessage('agent-1', 'hello')).rejects.toThrow(
+      'connection lost',
+    );
+  });
+});
+
 describe('tool credentials', () => {
   it('reads credential status from the local server', async () => {
     fetchMock.mockResolvedValue(

@@ -65,11 +65,12 @@ def test_open_hud_deduplicates_rapid_clicks(monkeypatch: pytest.MonkeyPatch) -> 
     calls: list[list[str]] = []
 
     monkeypatch.setattr(ultron_desktop, "_hud_window", lambda: 0)
-    monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
     monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: gate.wait(2) and p == 5173)
     own_clock(monkeypatch, ultron_desktop, sleep=lambda _s: None)
     monkeypatch.setattr(
-        ultron_desktop.subprocess, "Popen", lambda cmd, **_k: calls.append(list(cmd))
+        ultron_desktop,
+        "open_browser",
+        lambda url, **_k: calls.append([url]),
     )
 
     for _ in range(5):
@@ -80,10 +81,10 @@ def test_open_hud_deduplicates_rapid_clicks(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(calls) == 1
 
 
-def test_open_hud_rechecks_window_before_launching_edge(
+def test_open_hud_rechecks_window_before_launching_chrome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[list[str]] = []
+    calls: list[str] = []
     focus_checks = iter([False, True])
     focus_count = 0
 
@@ -93,10 +94,11 @@ def test_open_hud_rechecks_window_before_launching_edge(
         return next(focus_checks, True)
 
     monkeypatch.setattr(ultron_desktop, "_focus_hud", fake_focus)
-    monkeypatch.setattr(ultron_desktop, "EDGE", Path("msedge.exe"))
     monkeypatch.setattr(ultron_desktop, "_is_hud", lambda p: p == 5173)
     monkeypatch.setattr(
-        ultron_desktop.subprocess, "Popen", lambda cmd, **_k: calls.append(list(cmd))
+        ultron_desktop,
+        "open_browser",
+        lambda url, **_k: calls.append(url),
     )
 
     ultron_desktop.open_hud()

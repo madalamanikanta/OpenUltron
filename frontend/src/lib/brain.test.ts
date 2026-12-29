@@ -125,6 +125,21 @@ describe('answers', () => {
     })));
     expect(await all(routes(link, { openrouter: OR }, ask, null, false)[0])).toBe('One two.');
   });
+  it('keeps the final SSE line when the cloud closes without a newline', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode(sse('Finished.')));
+              controller.close();
+            },
+          }),
+        ),
+    );
+    expect(await all(routes(link, { openrouter: OR }, ask, null, false)[0])).toBe('Finished.');
+  });
   it('a refused key and a stop both end it', async () => {
     native.reply = (c) => { if (c.endsWith('|cloud')) throw '401'; };
     await expect(all(nvidia())).rejects.toThrow('401');

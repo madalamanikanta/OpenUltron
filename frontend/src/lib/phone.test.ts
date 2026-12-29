@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { cameraCommand, askedLook, isBlack, lookCommand, shownLook, withImage } from './phone';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cameraCommand, askedLook, isBlack, loadLink, lookCommand, shownLook, withImage } from './phone';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('cameraCommand', () => {
   it.each([
@@ -83,6 +85,27 @@ describe('withImage', () => {
     expect(msgs[1].content).toBe('What is this?');
   });
   it('sends plain text without a picture', () => expect(withImage(msgs, null)).toBe(msgs));
+});
+
+it('uses safe defaults for malformed saved phone settings', () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () =>
+      JSON.stringify({
+        address: 12,
+        cloudKey: { leaked: true },
+        standalone: 'false',
+        off: 'nvidia',
+        gemmaFirst: 1,
+      }),
+  });
+
+  expect(loadLink()).toMatchObject({
+    address: '',
+    cloudKey: '',
+    standalone: false,
+    off: [],
+    gemmaFirst: false,
+  });
 });
 
 const px = (...rgb: number[]) => new Uint8ClampedArray([5, 4, 6, 255, ...rgb, 255]);

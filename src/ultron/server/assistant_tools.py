@@ -27,7 +27,6 @@ import shutil
 import subprocess
 import threading
 import time
-import webbrowser
 from collections import deque
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -39,7 +38,7 @@ import tomllib
 
 from ultron import languages
 from ultron.core.paths import get_config_dir
-from ultron.core.utils import open_path
+from ultron.core.utils import open_browser, open_path
 from ultron.first_run import ollama_host
 from ultron.server.ultron_safety import _lock, db, looks_secret
 
@@ -150,6 +149,14 @@ TOOLS = [
         "Find files in the user's Desktop/Documents/Downloads/Pictures/Videos/Music, newest first. "
         "name = words in the file name (may be empty), kind = extension like pdf/jpg/docx, folder = e.g. Downloads.",
         {"name": _S, "kind": _S, "folder": _S},
+    ),
+    _fn(
+        "open_folder",
+        "Open a folder (or project folder) from the user's Desktop/Documents/Downloads/Pictures/"
+        "Videos/Music in File Explorer. name = the folder's name only. If several match, "
+        "ask which one, then call again with the same name and its number.",
+        {"name": _S, "number": _I},
+        ["name"],
     ),
     _fn(
         "open_file",
@@ -446,7 +453,7 @@ def read_screen(question: str) -> str:
 
     img = ImageGrab.grab()
     # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
-    img.thumbnail((896, 896))
+    img.thumbnail((1280, 1280))
     buf = io.BytesIO()
     img.convert("RGB").save(buf, "JPEG", quality=70)
     r = httpx.post(
@@ -465,7 +472,8 @@ def read_screen(question: str) -> str:
                 {
                     "role": "user",
                     "content": (question or "Describe what is on this screen.")
-                    + " Answer briefly in plain English.",
+                    + " This is a Windows PC. Answer briefly in plain English, using only "
+                    "what is clearly visible. If something is unreadable, say so; do not guess.",
                     "images": [base64.b64encode(buf.getvalue()).decode()],
                 }
             ],
@@ -593,6 +601,41 @@ def _show(p: Path) -> str:
         return p.name
 
 
+def find_folders(name: str, depth: int = 3) -> list[Path]:
+    """Folders called `name` (any case), at most `depth` levels inside the user's folders."""
+    want = name.strip().strip("\\/").lower()
+    found: dict[Path, None] = {}
+    for root in _roots(None):
+        if root.name.lower() == want:
+            found[root] = None
+        for here, dirs, _ in os.walk(root):
+            level = len(Path(here).relative_to(root).parts)
+            dirs[:] = sorted(
+                d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")
+            )
+            found.update({Path(here) / d: None for d in dirs if d.lower() == want})
+            if level >= depth - 1:
+                dirs[:] = []
+    return list(found)
+
+
+def open_folder(name: str, number: int = 0) -> str:
+    if not name.strip():
+        return "Which folder?"
+    found = find_folders(name)
+    if not found:
+        return f"I found no folder called {name} in your folders."
+    if len(found) > 1 and not 1 <= number <= len(found):
+        choices = "; ".join(f"{i}. {_show(p)}" for i, p in enumerate(found[:5], 1))
+        return f"I found {len(found)} folders called {name}: {choices}. Which number?"
+    folder = found[number - 1] if len(found) > 1 else found[0]
+    try:
+        os.startfile(folder)  # type: ignore[attr-defined]
+    except OSError:
+        return f"Windows couldn't open {_show(folder)}."
+    return f"Opened {_show(folder)}."
+
+
 def _clipboard() -> str:
     r = subprocess.run(
         [
@@ -707,7 +750,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             "https://calendar.google.com/calendar/render?action=TEMPLATE"
             f"&text={quote(title)}&dates={start:{fmt}}/{end:{fmt}}"
         )
-        webbrowser.open(url)
+        open_browser(url)
         return f"I've opened '{title}' for {_nice(start)} in Google Calendar. Ask the user to click Save there."
 
     if name == "morning_brief":
@@ -789,6 +832,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             if r.returncode == 0
             else "This screen doesn't allow brightness control."
         )
+
+    if name == "open_folder":
+        try:
+            number = int(args.get("number") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        return open_folder(str(args.get("name", "")), number)
 
     if name == "find_files":
         found = find_files(

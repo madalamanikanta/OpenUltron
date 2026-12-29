@@ -15,7 +15,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-import webbrowser
 from pathlib import Path
 
 import click
@@ -23,6 +22,7 @@ import psutil
 from rich.console import Console
 
 from ultron.core.config import DEFAULT_CONFIG_DIR
+from ultron.core.utils import open_browser
 from ultron.security.file_utils import secure_write_json
 
 # Records the frontend this command started, so a later run can tell its own
@@ -580,7 +580,7 @@ def gui(frontend_port: int, api_port: int, no_server: bool, no_browser: bool) ->
         url = f"http://127.0.0.1:{frontend_port}"
         console.print(f"[green]Ultron graphical mode is ready:[/green] {url}")
         if not no_browser:
-            webbrowser.open(url)
+            open_browser(url)
 
         watch_api = _api_healthy(api_port)
         failures = 0

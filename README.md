@@ -346,6 +346,8 @@ ULTRON_DESKTOP_STT=small
 
 `ULTRON_STT_LANGUAGE` is the Whisper language code the orb listens for (default `en`). Use a multilingual Whisper model with it (`small` or `base`, not the default `base.en`). `ULTRON_REPLY_LANGUAGE` makes the orb always answer in that language, and `ULTRON_VOICE` picks a matching Edge neural voice. In the HUD, pick **Settings → Language you speak → Português (Brasil)**.
 
+For a source checkout, you can instead put `ULTRON_PROVIDER=nvidia`, `NVIDIA_API_KEY=nvapi-...`, and optionally `ULTRON_BRAIN_MODEL=...` in the repository-root `.env` file. `ultron serve` loads it when starting; the file is git-ignored and the key stays on the backend, not in the frontend bundle.
+
 Then set the model in `~/.openjarvis/config.toml`:
 
 ```toml

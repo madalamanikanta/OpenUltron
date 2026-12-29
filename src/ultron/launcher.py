@@ -344,13 +344,23 @@ def main(argv: list[str] | None = None) -> int:
     say("Ultron")
     say("------")
     interactive = sys.stdin is not None and sys.stdin.isatty()
+    project_env = first_run.read_keys(ROOT / ".env")
     try:
-        first_run.ensure(force=args.setup, interactive=interactive, say=say)
+        if args.setup or not project_env.get("ULTRON_PROVIDER"):
+            first_run.ensure(force=args.setup, interactive=interactive, say=say)
+        else:
+            say("Using the repository .env for cloud provider settings.")
     except OSError as e:
         say(f"[X] Couldn't write the settings file: {e}")
         return 1
 
-    keys = first_run.read_keys()
+    keys = dict(project_env)
+    keys.update(
+        {name: value for name, value in first_run.read_keys().items() if value}
+    )
+    for name in (*first_run.PROVIDER_KEYS, *first_run.key_names()):
+        if os.environ.get(name):
+            keys[name] = os.environ[name]
     say("")
     say("Checking...")
     report(check_ai(keys) + check_local(keys) + check_install())

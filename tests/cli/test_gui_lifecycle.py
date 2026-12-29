@@ -347,7 +347,7 @@ def gui_invocation(tmp_path, monkeypatch):
     monkeypatch.setattr(gui_cmd, "_FrontendOwner", lambda *args: owner)
     monkeypatch.setattr(gui_cmd, "_api_healthy", lambda *args: False)
     monkeypatch.setattr(gui_cmd, "_wait_for_port", lambda *args, **kwargs: True)
-    monkeypatch.setattr(gui_cmd.webbrowser, "open", lambda url: True)
+    monkeypatch.setattr(gui_cmd, "open_browser", lambda url: True)
     return process, owner
 
 
@@ -362,7 +362,7 @@ def test_invocation_unregisters_exit_hook_and_restores_signals(
         monkeypatch.setattr(gui_cmd, "_wait_for_port", lambda *args, **kwargs: False)
     elif failure == "browser":
         monkeypatch.setattr(
-            gui_cmd.webbrowser, "open", mock.Mock(side_effect=RuntimeError)
+            gui_cmd, "open_browser", mock.Mock(side_effect=RuntimeError)
         )
     previous = signal.getsignal(signal.SIGTERM)
     register, unregister = mock.Mock(), mock.Mock()

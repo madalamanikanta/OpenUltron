@@ -196,15 +196,21 @@ const NO_CORS = /^https:\/\/(integrate\.api\.nvidia\.com|api\.anthropic\.com|api
 
 async function* web(url: string, key: string, body: string, signal: AbortSignal): AsyncGenerator<string> {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` }, body, signal });
-  if (!r.ok || !r.body) throw new Error(String(r.status));
+  if (!r.ok) throw new Error(String(r.status));
+  if (!r.body) throw new Error('The service returned no response stream');
   const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    const lines = (buf + value).split('\n');
-    buf = lines.pop() ?? '';
-    yield* lines;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      const chunk = done ? `${buf}\n` : buf + value;
+      const lines = chunk.split('\n');
+      buf = done ? '' : lines.pop() ?? '';
+      for (const line of lines) yield line;
+      if (done) return;
+    }
+  } finally {
+    reader.releaseLock();
   }
 }
 

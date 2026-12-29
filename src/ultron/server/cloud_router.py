@@ -65,6 +65,7 @@ def _load_keys() -> dict[str, str]:
         "GEMINI_API_KEY",
         "GOOGLE_API_KEY",
         "OPENROUTER_API_KEY",
+        "NVIDIA_API_KEY",
         "MINIMAX_API_KEY",
         "ATLASCLOUD_API_KEY",
     ):

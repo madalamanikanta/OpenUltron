@@ -200,6 +200,7 @@ class TestOpenBrowser:
     def test_windows_opens_full_url_without_cmd(self) -> None:
         with (
             patch("ultron.core.utils.platform.system", return_value="Windows"),
+            patch("ultron.core.utils._find_chrome", return_value=None),
             patch("ultron.core.utils.os.startfile", create=True) as startfile,
             patch("ultron.core.utils.subprocess.run") as run,
             patch("ultron.core.utils.webbrowser.open") as browser_open,
@@ -213,10 +214,55 @@ class TestOpenBrowser:
     def test_windows_falls_back_to_webbrowser(self) -> None:
         with (
             patch("ultron.core.utils.platform.system", return_value="Windows"),
+            patch("ultron.core.utils._find_chrome", return_value=None),
             patch(
                 "ultron.core.utils.os.startfile",
                 create=True,
                 side_effect=OSError("no association"),
+            ),
+            patch("ultron.core.utils.webbrowser.open") as browser_open,
+        ):
+            open_browser(self.OAUTH_URL)
+
+        browser_open.assert_called_once_with(self.OAUTH_URL)
+
+    def test_prefers_chrome_when_available(self) -> None:
+        with (
+            patch("ultron.core.utils._find_chrome", return_value="C:/Chrome/chrome.exe"),
+            patch("ultron.core.utils.subprocess.Popen") as popen,
+            patch("ultron.core.utils.webbrowser.open") as browser_open,
+        ):
+            open_browser(self.OAUTH_URL)
+
+        popen.assert_called_once_with(
+            ["C:/Chrome/chrome.exe", self.OAUTH_URL],
+            close_fds=True,
+        )
+        browser_open.assert_not_called()
+
+    def test_chrome_app_mode_opens_a_borderless_app_window(self) -> None:
+        with (
+            patch("ultron.core.utils._find_chrome", return_value="chrome"),
+            patch("ultron.core.utils.subprocess.Popen") as popen,
+        ):
+            open_browser(self.OAUTH_URL, app_mode=True)
+
+        popen.assert_called_once_with(
+            [
+                "chrome",
+                f"--app={self.OAUTH_URL}",
+                "--window-size=1280,820",
+            ],
+            close_fds=True,
+        )
+
+    def test_falls_back_to_default_browser_if_chrome_wont_start(self) -> None:
+        with (
+            patch("ultron.core.utils.platform.system", return_value="Linux"),
+            patch("ultron.core.utils._find_chrome", return_value="chrome"),
+            patch(
+                "ultron.core.utils.subprocess.Popen",
+                side_effect=OSError("cannot start Chrome"),
             ),
             patch("ultron.core.utils.webbrowser.open") as browser_open,
         ):

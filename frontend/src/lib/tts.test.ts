@@ -176,6 +176,20 @@ describe('shared voice output', () => {
     expect(health).toHaveBeenCalledTimes(1);
   });
 
+  it('refreshes a previously healthy backend after the cache expires', async () => {
+    vi.useFakeTimers();
+    health.mockResolvedValue({ available: true });
+    try {
+      await useTtsStore.getState().ensureHealth();
+      await vi.advanceTimersByTimeAsync(30_001);
+      await useTtsStore.getState().ensureHealth();
+
+      expect(health).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('shares a pending health probe so autoplay can wait for model loading', async () => {
     const pending = deferred<{ available: boolean }>();
     health.mockReturnValue(pending.promise);

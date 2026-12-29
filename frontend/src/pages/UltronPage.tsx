@@ -7,7 +7,7 @@ import { cameraCommand, checkLink, fetchHistory, hub, isSynced, listenOnce, load
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isHindi, replyIn } from '../lib/language';
 import { isBargeIn, isPastEcho } from '../lib/echo';
-import { checkNoAudio, checkOwnerPcm, ignoredNote, isIgnoredNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
+import { checkNoAudio, checkOwnerPcm, ignoredNote, isTranscriptSystemNote, isOwnerBlob, type Verdict } from '../lib/voiceCheck';
 import { monthStats } from '../lib/supportStats';
 import { shouldAutoStartMic, transcriptStandbyHint } from '../lib/handsFree';
 import { useSupporter } from '../lib/early';
@@ -1389,7 +1389,14 @@ export function UltronPage() {
       if (phaseRef.current === 'idle') resume();
     } catch (e) {
       orbBeat('errorAt');
-      say({ role: 'system', text: `Microphone unavailable: ${(e as Error).message}` });
+      const error = e instanceof Error ? e : new Error(String(e));
+      const denied = error.name === 'NotAllowedError' || error.name === 'SecurityError';
+      say({
+        role: 'system',
+        text: denied
+          ? 'Microphone unavailable: browser permission is blocked. Allow microphone access for localhost in browser site settings, then click Start listening again.'
+          : `Microphone unavailable: ${error.message}`,
+      });
     }
   }, [orbBeat, resume, say]);
 
@@ -1861,7 +1868,7 @@ export function UltronPage() {
           <div className="jv-body" inert={folded.log}>
           <div ref={logRef} className="jv-log-body" aria-live="polite">
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">{transcriptStandbyHint(!!settings.autoListen, !!settings.wakeWord)}</p>}
-            {log.map((l, i) => (l.role !== 'system' || isIgnoredNote(l.text)) && (
+            {log.map((l, i) => (l.role !== 'system' || isTranscriptSystemNote(l.text)) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
                 <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}

@@ -48,6 +48,8 @@ interface ConversationStore {
   activeId: string | null;
 }
 
+let lastPersistenceFailureAt = 0;
+
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -88,7 +90,11 @@ function loadConversations(): ConversationStore {
 }
 
 function saveConversations(store: ConversationStore): void {
-  localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
+  try {
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(store));
+  } catch (error) {
+    reportPersistenceFailure(error);
+  }
 }
 
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -137,7 +143,22 @@ function loadSettings(): Settings {
 }
 
 function saveSettings(settings: Settings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch (error) {
+    reportPersistenceFailure(error);
+  }
+}
+
+function reportPersistenceFailure(error: unknown): void {
+  if (typeof window === 'undefined') return;
+  const now = Date.now();
+  if (now - lastPersistenceFailureAt < 5000) return;
+  lastPersistenceFailureAt = now;
+  const detail = error instanceof Error ? error : new Error(String(error));
+  window.dispatchEvent(
+    new CustomEvent('openjarvis:persistence-error', { detail }),
+  );
 }
 
 // ── Store ─────────────────────────────────────────────────────────────
@@ -391,8 +412,10 @@ export const useAppStore = create<AppState>((set, get) => {
       const store = loadConversations();
       delete store.conversations[id];
       if (store.activeId === id) {
-        const remaining = Object.keys(store.conversations);
-        store.activeId = remaining.length > 0 ? remaining[0] : null;
+        const remaining = Object.values(store.conversations).sort(
+          (a, b) => b.updatedAt - a.updatedAt,
+        );
+        store.activeId = remaining[0]?.id ?? null;
       }
       saveConversations(store);
       const convList = Object.values(store.conversations).sort(

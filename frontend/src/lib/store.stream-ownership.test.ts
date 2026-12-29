@@ -32,6 +32,34 @@ async function freshStore() {
 }
 
 describe('conversation stream ownership', () => {
+  it('keeps new conversation state in memory when browser storage is full', async () => {
+    const store = await freshStore();
+    const storage = globalThis.localStorage as unknown as MemoryStorage;
+    vi.spyOn(storage, 'setItem').mockImplementation(() => {
+      throw new Error('storage quota exceeded');
+    });
+
+    expect(() => store.getState().createConversation('test-model')).not.toThrow();
+    expect(store.getState().conversations).toHaveLength(1);
+  });
+
+  it('selects the most recently updated conversation after deleting the active one', async () => {
+    const store = await freshStore();
+    const olderId = store.getState().createConversation('test-model');
+    const newerId = store.getState().createConversation('test-model');
+    const storage = globalThis.localStorage as unknown as MemoryStorage;
+    const saved = JSON.parse(storage.getItem('openjarvis-conversations') || '{}');
+    saved.conversations[olderId].updatedAt = 1;
+    saved.conversations[newerId].updatedAt = 2;
+    saved.activeId = olderId;
+    storage.setItem('openjarvis-conversations', JSON.stringify(saved));
+    store.getState().selectConversation(olderId);
+
+    store.getState().deleteConversation(olderId);
+
+    expect(store.getState().activeId).toBe(newerId);
+  });
+
   it('persists background stream updates without replacing the active messages', async () => {
     const store = await freshStore();
     const sourceId = store.getState().createConversation('test-model');

@@ -69,3 +69,8 @@ export function ignoredNote(said: string, v: Verdict): string {
 /** Is this system line one of ignoredNote's? The transcript hides other system lines. */
 export const isIgnoredNote = (text: string): boolean =>
   text.startsWith('Didn\'t act on “') || text.endsWith('(not your voice).');
+
+/** Show ignored-voice notes and microphone errors; keep routine system events out of the transcript. */
+export const isTranscriptSystemNote = (text: string): boolean =>
+  isIgnoredNote(text) ||
+  /^(Microphone unavailable:|Microphone: |Speech recognition: |Browser speech recognition unavailable)/.test(text);

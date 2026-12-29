@@ -8,6 +8,7 @@ from ultron.core import paths
 
 def test_serve_reads_the_key_file(monkeypatch, tmp_path):
     monkeypatch.setattr(paths, "get_config_dir", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "cloud-keys.env").write_text(
         "# c\nZZ_NEW=a=b\nZZ_SET=file\nZZ_EMPTY=\nZZ_DOUBLE=\"abc\"\nZZ_SINGLE='d e'\n"
     )
@@ -21,3 +22,25 @@ def test_serve_reads_the_key_file(monkeypatch, tmp_path):
     monkeypatch.delenv("ZZ_DOUBLE")
     monkeypatch.delenv("ZZ_SINGLE")
     monkeypatch.delenv("ZZ_NEW")
+
+
+def test_serve_reads_project_env_without_overriding_process_env(
+    monkeypatch, tmp_path
+):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "NVIDIA_API_KEY=nvapi-project-key\n"
+        "ULTRON_PROVIDER='nvidia'\n"
+        "ZZ_ENV_PRIORITY=project\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ZZ_ENV_PRIORITY", "process")
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
+
+    importlib.import_module("ultron.cli.serve")._load_cloud_env()
+
+    assert os.environ["NVIDIA_API_KEY"] == "nvapi-project-key"
+    assert os.environ["ULTRON_PROVIDER"] == "nvidia"
+    assert os.environ["ZZ_ENV_PRIORITY"] == "process"

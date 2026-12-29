@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { Routes, Route } from 'react-router';
+import { toast } from 'sonner';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -49,12 +50,35 @@ export default function App() {
   const markOptInModalSeen = useAppStore((s) => s.markOptInModalSeen);
   const savings = useAppStore((s) => s.savings);
 
+  useEffect(() => {
+    const onPersistenceError = (event: Event) => {
+      const error = (event as CustomEvent<Error>).detail;
+      toast.error('Changes could not be saved in this browser', {
+        description: error?.message,
+        duration: 8000,
+      });
+    };
+    window.addEventListener('openjarvis:persistence-error', onPersistenceError);
+    return () =>
+      window.removeEventListener('openjarvis:persistence-error', onPersistenceError);
+  }, []);
+
   // Apply theme class to <html>
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove('dark', 'light');
-    if (settings.theme === 'dark') root.classList.add('dark');
-    else if (settings.theme === 'light') root.classList.add('light');
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      root.classList.toggle(
+        'dark',
+        settings.theme === 'dark' ||
+          (settings.theme === 'system' && media.matches),
+      );
+      root.classList.toggle('light', settings.theme === 'light');
+    };
+    applyTheme();
+    if (settings.theme !== 'system') return;
+    media.addEventListener('change', applyTheme);
+    return () => media.removeEventListener('change', applyTheme);
   }, [settings.theme]);
 
   // Sync overlay conversations into the main app

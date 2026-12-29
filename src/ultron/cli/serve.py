@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from pathlib import Path
 
 import click
 from rich.console import Console
@@ -188,21 +189,21 @@ def _resolve_server_model(
 
 
 def _load_cloud_env() -> None:
-    """cloud-keys.env into the environment; what is already set there wins."""
+    """Load project .env and cloud-keys.env without overriding the process env."""
     from ultron.core.paths import get_config_dir
 
-    try:
-        text = (get_config_dir() / "cloud-keys.env").read_text(encoding="utf-8-sig")
-    except OSError:
-        return
-    for line in text.splitlines():
-        key, sep, value = line.strip().partition("=")
-        value = value.strip()
-        # quoted values lose their quotes, as in cloud_router._load_keys()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-            value = value[1:-1]
-        if sep and value and not key.startswith("#"):
-            os.environ.setdefault(key.strip(), value)
+    for path in (get_config_dir() / "cloud-keys.env", Path.cwd() / ".env"):
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            key, sep, value = line.strip().partition("=")
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            if sep and value and not key.startswith("#"):
+                os.environ.setdefault(key.strip(), value)
 
 
 @click.command()
