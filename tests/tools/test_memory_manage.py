@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -48,3 +50,37 @@ def test_memory_create_if_missing(tmp_path: Path):
     assert result.success
     assert path.exists()
     assert "new fact" in path.read_text()
+
+
+def test_memory_lifecycle_survives_process_restarts(tmp_path: Path):
+    path = tmp_path / "MEMORY.md"
+    path.write_text("## Knowledge\n\n- unrelated retained fact\n")
+    script = """
+import sys
+from ultron.tools.memory_manage import MemoryManageTool
+
+tool = MemoryManageTool(memory_path=sys.argv[1])
+action, fact = sys.argv[2:]
+if action == "read":
+    print(str(fact in tool.execute(action="read").content))
+else:
+    print(str(tool.execute(action=action, entry=fact).success))
+"""
+
+    def run_process(action: str, fact: str) -> str:
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(path), action, fact],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip()
+
+    for cycle in range(3):
+        fact = f"Temporary restart check {cycle}: likes green tea"
+        assert run_process("add", fact) == "True"
+        assert run_process("read", fact) == "True"
+        assert run_process("remove", fact) == "True"
+        assert run_process("read", fact) == "False"
+
+    assert "unrelated retained fact" in path.read_text()
