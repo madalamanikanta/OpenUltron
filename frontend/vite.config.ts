@@ -18,6 +18,10 @@ const omniTarget = (process.env.OMNIROUTE_URL || 'http://127.0.0.1:20128')
 const omniKey = (process.env.OMNIROUTE_API_KEY || '').trim();
 
 export default defineConfig({
+  optimizeDeps: {
+    // The standalone Sentinel page resolves Three.js through its import map.
+    entries: ['index.html'],
+  },
   define: {
     'import.meta.env.VITE_ULTRON_CLOUD_MODEL': JSON.stringify(
       process.env.ULTRON_CLOUD_MODEL || process.env.OMNIROUTE_MODEL || 'ultron-free',

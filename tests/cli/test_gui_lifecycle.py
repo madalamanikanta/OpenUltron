@@ -108,6 +108,25 @@ def test_refresh_preserves_identity_when_process_inspection_is_denied(
     assert frontend_state.read_text() == saved
 
 
+def test_refresh_survives_process_tree_read_failure(frontend_state, monkeypatch):
+    process = mock.Mock(spec=subprocess.Popen)
+    process.pid = 4321
+    process.poll.return_value = None
+    owner = gui_cmd._FrontendOwner(process, 5173)
+
+    observed = mock.Mock(spec=psutil.Process)
+    observed.pid = 4321
+    observed.children.side_effect = OSError(1455, "paging file is too small")
+    observed.is_running.return_value = True
+    identity = {"pid": 4321, "created_at": 100.0}
+    monkeypatch.setattr(gui_cmd.psutil, "Process", lambda _pid: observed)
+    monkeypatch.setattr(gui_cmd, "_process_identity", lambda _process: identity)
+
+    owner.refresh()
+
+    assert owner.state["processes"] == [{"pid": 4321, "identity": identity}]
+
+
 @pytest.mark.parametrize("later", ["denied", "recycled"])
 def test_refresh_does_not_lose_or_adopt_an_owner_when_identity_changes_mid_read(
     frontend_state, monkeypatch, later

@@ -156,7 +156,7 @@ def _frontend_processes(
         try:
             for child in process.children(recursive=True):
                 processes[child.pid] = child
-        except psutil.Error:
+        except (psutil.Error, OSError):
             continue
     return list(processes.values())
 
