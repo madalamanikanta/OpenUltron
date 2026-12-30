@@ -202,8 +202,13 @@ def _load_cloud_env() -> None:
             value = value.strip()
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1]
-            if sep and value and not key.startswith("#"):
-                os.environ.setdefault(key.strip(), value)
+            name = key.strip()
+            if sep and not key.startswith("#") and (
+                value
+                or name
+                in {"OLLAMA_HOST", "OMNIROUTE_LOCAL_FALLBACK", "ULTRON_VISION_MODEL"}
+            ):
+                os.environ.setdefault(name, value)
 
 
 @click.command()

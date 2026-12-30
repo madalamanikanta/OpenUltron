@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LOCAL_URL = ollama_host()
-VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
+VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b").strip()
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
 # default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
@@ -131,7 +131,7 @@ TOOLS = [
     ),
     _fn(
         "read_screen",
-        "Look at the user's screen (local vision model, private) and answer a question about it.",
+        "Look at the user's screen with the configured local vision model, if enabled.",
         {"question": _S},
     ),
     _fn(
@@ -368,6 +368,8 @@ def _scheduler() -> None:
 
 def _warm_vision() -> None:
     """Load the local model now so the first screen read (and cloud fallback) is fast."""
+    if not VISION_MODEL:
+        return
     try:
         httpx.post(
             f"{LOCAL_URL}/api/generate",
@@ -449,6 +451,8 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 
 
 def read_screen(question: str) -> str:
+    if not VISION_MODEL:
+        return "Screen reading is disabled because no local vision model is configured."
     from PIL import ImageGrab
 
     img = ImageGrab.grab()

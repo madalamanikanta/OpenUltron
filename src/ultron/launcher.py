@@ -92,6 +92,11 @@ def check_local(keys: dict[str, str]) -> list[Check]:
     """The Ollama Ultron will use (the keys file's OLLAMA_HOST wins, as in the app)
     and its two models: the one that answers, and the one that reads the screen."""
     setup = f"run: {first_run.SETUP_HINT}"
+    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK", first_run.DEFAULT_LOCAL_MODEL)
+    vision = keys.get("ULTRON_VISION_MODEL", first_run.DEFAULT_LOCAL_MODEL)
+    if not chat and not vision:
+        return [Check(True, "Local Ollama fallback and screen reading are disabled")]
+
     found = []
     saved = keys.get("OLLAMA_HOST", "")
     url = first_run.ollama_url(saved or None)
@@ -107,9 +112,17 @@ def check_local(keys: dict[str, str]) -> list[Check]:
         )
         return found
     found.append(Check(True, f"Ollama at {url}"))
-    chat = keys.get("OMNIROUTE_LOCAL_FALLBACK") or first_run.DEFAULT_LOCAL_MODEL
-    vision = keys.get("ULTRON_VISION_MODEL") or first_run.DEFAULT_LOCAL_MODEL
     for what, model in (("Local model", chat), ("Screen-reading model", vision)):
+        if not model:
+            label = (
+                "Local fallback disabled"
+                if what == "Local model"
+                else "Screen reading disabled"
+            )
+            found.append(
+                Check(True, label)
+            )
+            continue
         if what != "Local model" and model == chat:
             continue  # one model does both: checked once
         if first_run.has_model(models, model):
@@ -355,8 +368,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     keys = dict(project_env)
+    saved_keys = first_run.read_keys()
     keys.update(
-        {name: value for name, value in first_run.read_keys().items() if value}
+        {
+            name: value
+            for name, value in saved_keys.items()
+            if value or name in first_run.LOCAL_KEYS
+        }
     )
     for name in (*first_run.PROVIDER_KEYS, *first_run.key_names()):
         if os.environ.get(name):

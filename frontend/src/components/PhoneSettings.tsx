@@ -141,8 +141,7 @@ export function PhoneSettings(p: Props) {
               <label>
                 Your PC answers with
                 <select value={s.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                  <option value="ultron-free">Cloud first (fast, free)</option>
-                  <option value="qwen3.5:2b">Its own AI only (private, slower)</option>
+                  <option value="ultron-free">NVIDIA Nemotron (requires connected PC)</option>
                 </select>
               </label>
             )}

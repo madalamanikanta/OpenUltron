@@ -61,10 +61,24 @@ def test_every_choice_is_a_provider_the_brain_knows():
 
 
 def test_nvidia_setup():
-    values, _ = run("1", "nvapi-test-key-123456", "", *OLLAMA_OK, "n", "")
+    values, ask = run(
+        "1",
+        "nvapi-test-key-123456",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "y",
+    )
     assert values["ULTRON_PROVIDER"] == "nvidia"
     assert values["NVIDIA_API_KEY"] == "nvapi-test-key-123456"
     assert values["ULTRON_BRAIN_MODEL"] == ""  # empty = the provider's default
+    assert values["OMNIROUTE_LOCAL_FALLBACK"] == ""
+    assert values["ULTRON_VISION_MODEL"] == ""
+    assert not any("Ollama" in question for question in ask.asked)
 
 
 def test_skip_at_the_first_question():
@@ -82,7 +96,18 @@ def test_refused_key_can_be_typed_again(monkeypatch):
     results = iter([False, True])
     monkeypatch.setattr(first_run, "check_key", lambda base, key: next(results))
     values, _ = run(
-        "1", "bad-key-123456789", "y", "good-key-123456789", "", *OLLAMA_OK, "n", ""
+        "1",
+        "bad-key-123456789",
+        "y",
+        "good-key-123456789",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "y",
     )
     assert values["NVIDIA_API_KEY"] == "good-key-123456789"
 
@@ -120,13 +145,13 @@ def test_rerun_keeps_current_values_on_enter(home):
 
 
 def test_extras():
-    values, _ = run("1", "", "", *OLLAMA_OK, "y", "Asha", "Pune", "", "", "", "", "")
+    values, _ = run("10", *OLLAMA_OK, "y", "Asha", "Pune", "", "", "", "", "")
     assert values["ULTRON_CREATOR"] == "Asha"
     assert values["ULTRON_HOME_CITY"] == "Pune"
 
 
 def test_declining_to_save():
-    values, _ = run("1", "", "", *OLLAMA_OK, "n", "n")
+    values, _ = run("10", *OLLAMA_OK, "n", "n")
     assert values is None
 
 
@@ -508,7 +533,7 @@ def test_a_model_not_downloaded_now_is_saved_by_name(monkeypatch):
 
 
 def test_ctrl_c_at_the_save_question_saves_nothing():
-    values, _ = run("1", "", "", *OLLAMA_OK, "n", KeyboardInterrupt())
+    values, _ = run("10", *OLLAMA_OK, "n", KeyboardInterrupt())
     assert values is None
 
 

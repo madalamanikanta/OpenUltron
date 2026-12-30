@@ -146,6 +146,7 @@ def test_a_working_local_model_answers_without_waiting(cloud):
 
 def test_a_brain_model_of_its_own_falls_back_without_waiting(cloud, monkeypatch):
     """Its own model, the provider's default, the local one: each asked once."""
+    monkeypatch.delenv("ULTRON_PROVIDER", raising=False)
     ask = ultron_brain._chat_stream
     monkeypatch.setattr(
         ultron_brain,
@@ -212,6 +213,69 @@ def test_a_cloud_error_is_not_hidden_by_a_missing_offline_model(cloud):
     cloud([401], local=404)
     said = _ask()
     assert "didn't accept the key" in said and PULL not in said
+
+
+def test_nemotron_outage_does_not_use_the_local_fallback(cloud, monkeypatch):
+    monkeypatch.setattr(ultron_brain, "LOCAL_MODEL", "")
+    sent = cloud([httpx.ConnectError("provider unavailable")], local="local answer")
+
+    answer = _ask()
+
+    assert "can't reach my AI brain" in answer
+    assert "Local Ollama fallback is disabled" in answer
+    assert len(sent) == 1
+
+
+def test_nemotron_outage_does_not_fall_back_to_another_cloud_model(
+    cloud, monkeypatch
+):
+    monkeypatch.setenv("ULTRON_PROVIDER", "nvidia")
+    monkeypatch.setattr(ultron_brain, "LOCAL_MODEL", "")
+    sent = cloud(
+        [httpx.ConnectError("provider unavailable"), {"content": "wrong model"}]
+    )
+    messages = [{"role": "user", "content": "hi"}]
+
+    with pytest.raises(ultron_brain._NoBrain, match="fallback is disabled"):
+        next(
+            ultron_brain._chat_stream(
+                messages, model="nvidia/nemotron-3.5-lightning-30b-a3b"
+            )
+        )
+
+    assert len(sent) == 1
+
+
+def test_disabled_local_fallback_never_contacts_ollama(monkeypatch):
+    monkeypatch.setattr(ultron_brain, "LOCAL_MODEL", "")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("disabled local fallback must not make an Ollama request")
+
+    monkeypatch.setattr(ultron_brain.httpx, "post", forbidden)
+    monkeypatch.setattr(ultron_brain.httpx, "stream", forbidden)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with pytest.raises(
+        ultron_brain._LocalFallbackDisabled, match="fallback is disabled"
+    ):
+        ultron_brain._local(messages)
+    with pytest.raises(
+        ultron_brain._LocalFallbackDisabled, match="fallback is disabled"
+    ):
+        next(ultron_brain._local_stream(messages))
+
+
+def test_screen_reading_is_disabled_without_a_local_vision_model(monkeypatch):
+    monkeypatch.setattr(assistant_tools, "VISION_MODEL", "")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("disabled screen reading must not contact Ollama")
+
+    monkeypatch.setattr(assistant_tools.httpx, "post", forbidden)
+    assistant_tools._warm_vision()
+
+    assert "Screen reading is disabled" in assistant_tools.read_screen("what is open")
 
 
 @closed_port

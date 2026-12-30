@@ -47,7 +47,7 @@ CLOUD_MODEL = (
     or os.environ.get("OMNIROUTE_MODEL")
     or "ultron-free"
 )
-# The brain that picks tools; another model here falls back to the combo when it fails.
+# The brain that picks tools; an alternate model may fall back to the combo.
 # ponytail: measured 2026-12-15 on replayed real requests: Nemotron Super only *said* it
 # was acting, MiniMax M3.1 acted right but took ~60 s a command. The combo stays.
 BRAIN_MODEL = os.environ.get("ULTRON_BRAIN_MODEL", CLOUD_MODEL)
@@ -102,7 +102,7 @@ def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
 
 
 LOCAL_URL = ollama_host()
-LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
+LOCAL_MODEL = os.environ.get("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b").strip()
 
 # The yes and no words come from the language packs (src/ultron/languages).
 _YES = re.compile(
@@ -797,6 +797,17 @@ class _NoLocalModel(_NoBrain):
     """Ollama is running, but LOCAL_MODEL was never pulled."""
 
 
+class _LocalFallbackDisabled(_NoBrain):
+    """Local Ollama fallback is intentionally disabled."""
+
+
+def _require_local_model() -> None:
+    if not LOCAL_MODEL:
+        raise _LocalFallbackDisabled(
+            "NVIDIA Nemotron is unavailable and local Ollama fallback is disabled."
+        )
+
+
 def _check_local(r: httpx.Response) -> None:
     """raise_for_status, but a missing model (Ollama's 404) says how to get it."""
     try:
@@ -810,6 +821,7 @@ def _check_local(r: httpx.Response) -> None:
 
 
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
+    _require_local_model()
     t = time.time()
     r = httpx.post(
         f"{LOCAL_URL}/api/chat",
@@ -824,6 +836,7 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _local_stream(messages: list[dict[str, Any]]):
     """Stream tokens from Ollama's native /api/chat so speech starts fast."""
+    _require_local_model()
     content, t = "", time.time()
     marked = False
     with httpx.stream(
@@ -887,6 +900,10 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
             and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
+        if not LOCAL_MODEL:
+            raise _NoBrain(
+                f"{_why_no_brain(exc, headers)} Local Ollama fallback is disabled."
+            ) from exc
         logger.warning(
             "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
         )
@@ -1033,7 +1050,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     except Exception as exc:
         if content or calls:
             raise
-        if model != CLOUD_MODEL:
+        if model != CLOUD_MODEL and os.environ.get("ULTRON_PROVIDER", "").strip().lower() != "nvidia":
             logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
             return (
                 yield from _chat_stream(
@@ -1046,7 +1063,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
             and isinstance(exc, _UNREACHABLE)
         ):
             _OMNIROUTE_DOWN_UNTIL = time.monotonic() + 30.0
-        if not local_down:
+        if not local_down and LOCAL_MODEL:
             logger.warning(
                 "Cloud brain stream failed (%s); using local %s without tools",
                 exc,
@@ -1077,7 +1094,10 @@ def _chat_stream(  # -> Generator[str, None, dict]
                     messages, own_browser, model, effort, waits[1:], local_down=True
                 )
             )
-        raise _NoBrain(_why_no_brain(exc, headers)) from exc
+        message = _why_no_brain(exc, headers)
+        if not LOCAL_MODEL:
+            message += " Local Ollama fallback is disabled."
+        raise _NoBrain(message) from exc
     return {
         "role": "assistant",
         "content": content,

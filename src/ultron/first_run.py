@@ -1,11 +1,10 @@
 """First-time setup for the Ultron desktop app, asked in the console.
 
-Asks which AI Ultron should think with, its key, which Ollama and local models to
-use (an Ollama already running here or on another PC works), and the optional
-extras, then writes ~/.openjarvis/cloud-keys.env. Every question can be left
-empty, and the whole setup can be skipped: the file is then written with empty
-values, ready to fill in by hand. `Start Ultron.cmd --setup` asks again, keeping
-what is already there as the defaults.
+Asks which AI Ultron should think with, its key, optional local Ollama models,
+and optional extras, then writes ~/.openjarvis/cloud-keys.env. Every question
+can be left empty, and the whole setup can be skipped: the file is then written
+with empty values, ready to fill in by hand. `Start Ultron.cmd --setup` asks
+again, keeping what is already there as the defaults.
 
 Keys are typed hidden, only ever shown masked, and never logged.
 """
@@ -138,7 +137,7 @@ def render(values: dict[str, str]) -> str:
         "",
         "# Local AI (Ollama): its address, the model that answers when the cloud",
         "# can't be reached (or always, with no provider), and the model that reads",
-        "# your screen. Empty = http://localhost:11434 and qwen3.5:2b.",
+        "# your screen. Empty host uses localhost; empty models disable local use.",
     ]
     lines += [f"{k}={v.pop(k, '')}" for k in LOCAL_KEYS]
     if v:
@@ -606,7 +605,17 @@ def run(
     say(f"You can come back to this any time with: {SETUP_HINT}")
     try:
         choice = _ai(ask, secret, say, v)
-        _ollama(ask, say, v, local_only=not choice.provider and not choice.omniroute)
+        if choice.provider == "nvidia":
+            for name in LOCAL_KEYS:
+                v[name] = ""
+            say(
+                "NVIDIA Nemotron selected; local Ollama fallback and screen "
+                "reading are disabled."
+            )
+        else:
+            _ollama(
+                ask, say, v, local_only=not choice.provider and not choice.omniroute
+            )
         _extras(ask, secret, say, v)
     except (Skip, KeyboardInterrupt, EOFError):
         say("")

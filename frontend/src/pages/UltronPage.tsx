@@ -20,19 +20,19 @@ import { PhoneSettings, pageBefore, WhatsNew, type SettingsPage } from '../compo
 import { UpdateSheet, useUpdate } from '../components/PhoneUpdate';
 import { LinkQr, PhoneScan } from '../components/PhoneLink';
 import { PhoneSetup, type SetupStep } from '../components/PhoneSetup';
-import { answer, cloudNames, forgetPcKeys, gemmaState, pcKeys, routes as phoneRoutes, warmGemma, why } from '../lib/brain';
+import { cloudNames, forgetPcKeys } from '../lib/brain';
 import { hydrateVault } from '../lib/vault';
 import { parseCommand, runCommand } from '../lib/commands';
 import { fly, pilotState } from '../lib/pilot';
-import { facts, HANDS_NOTE, memoryCommand, memoryNote } from '../lib/skills';
+import { memoryCommand } from '../lib/skills';
 import { PhoneVision } from '../components/PhoneVision';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 
 /**
  * Ultron voice mode — a holographic HUD around a reactive core.
- * Loop: listen (browser VAD) -> transcribe -> stream reply (OmniRoute cloud
- * combo, local model as backup) -> speak sentence by sentence -> listen.
+ * Loop: listen (browser VAD) -> transcribe -> stream reply from the configured
+ * NVIDIA Nemotron brain -> speak sentence by sentence -> listen.
  * Rings are SVG rotated by CSS (GPU, crisp at any DPI); the core is the v3
  * neural orb (WebGL, lib/neuralOrb.ts), with the classic canvas web as fallback.
  */
@@ -79,7 +79,7 @@ export type Settings = {
   browserVoice: string; // '' = best British voice available
   kokoroVoice: string;
   rate: number;
-  model: 'ultron-free' | 'qwen3.5:2b';
+  model: 'ultron-free';
   replyStyle: 'short' | 'detailed';
   callMe: string;
   creator: string; // used only on this PC, never sent to the cloud model
@@ -113,7 +113,6 @@ const DEFAULTS: Settings = {
   orb: 'neural',
 };
 
-const LOCAL_MODEL = 'qwen3.5:2b';
 const ONSET_MS = 120;
 const MAX_UTTERANCE_MS = 20000;
 const IDLE_RECORDER_RESET_MS = 12000;
@@ -150,7 +149,7 @@ function loadSettings(): Settings {
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     // Phone, once: everyone starts with the neural orb, then chooses their own default in Settings.
     if (onPhone() && !saved.look) Object.assign(saved, { look: 'orb', orb: 'neural' });
-    return { ...DEFAULTS, ...saved };
+    return { ...DEFAULTS, ...saved, model: 'ultron-free' };
   } catch {
     return DEFAULTS;
   }
@@ -211,41 +210,6 @@ function cleanForSpeech(text: string, creator = ''): string {
     .trim();
 }
 
-/** Yields content deltas (and the serving model) from an OpenAI-style SSE stream. */
-async function* streamTokens(url: string, body: object, signal: AbortSignal, headers: HeadersInit = {}) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify({ ...body, stream: true }),
-    signal,
-  });
-  if (!res.ok || !res.body) throw new Error(`${url} → ${res.status}`);
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    buf += dec.decode(value, { stream: true });
-    const lines = buf.split('\n');
-    buf = lines.pop() || '';
-    for (const line of lines) {
-      if (!line.startsWith('data: ')) continue;
-      const data = line.slice(6).trim();
-      if (data === '[DONE]') return;
-      try {
-        const j = JSON.parse(data);
-        if (j.error) throw new Error(j.error.message || 'stream error');
-        const delta = j.choices?.[0]?.delta?.content;
-        if (delta) yield { delta: delta as string };
-      } catch (e) {
-        if (e instanceof SyntaxError) continue;
-        throw e;
-      }
-    }
-  }
-}
-
 /** Ultron's voice from the local server (deep neural voice + metallic effect). */
 async function ultronSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
   const r = await fetch(hub() + '/v1/ultron/speak', {
@@ -288,7 +252,6 @@ export function UltronPage() {
   const [setup, setSetup] = useState<SetupStep | null>(() =>
     onPhone() && !localStorage.getItem('ultron.setup') && !loadLink().address && !cloudNames(loadLink()).length ? 'start' : null,
   );
-  const [local, setLocal] = useState(false); // Gemma, on this phone, is answering
   const closeSetup = () => (localStorage.setItem('ultron.setup', '1'), setSetup(null));
   // A thank-you note each time Ultron starts (a new window); one click closes it.
   const [support, setSupport] = useState(() => !onPhone() && !sessionStorage.getItem('ultron.support'));
@@ -1022,14 +985,19 @@ export function UltronPage() {
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
         { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
       ];
-      // Away from the PC the phone looks things up itself; linked, the PC's brain does.
-      const known = onPhone() && !isSynced() ? (visionRef.current ? '' : HANDS_NOTE) + memoryNote() + (await facts(text, abort.signal)) : '';
+      const connected = isSynced();
+      if (!connected) {
+        historyRef.current.pop();
+        say({ role: 'system', text: 'NVIDIA Nemotron is unavailable. Connect to the PC running Ultron; other models are disabled.' });
+        abortRef.current = null;
+        return resume();
+      }
       if (runId !== runIdRef.current) return;
       const language = replyIn(text, s.lang);
-      const messages = [{ role: 'system', content: systemPrompt(s) + known + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
+      const messages = [{ role: 'system', content: systemPrompt(s) + language }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
 
       // Sentences are voiced as soon as they complete, in order, so speech
-      // starts long before the whole reply has been generated.
+      // starts long before the whole Nemotron reply has been generated.
       let playing: Promise<void> = Promise.resolve();
       // Phone away from the PC: no PC voice, so Android's own (playBrowser -> native).
       const engine = isSynced() ? s.engine : 'browser';
@@ -1070,35 +1038,9 @@ export function UltronPage() {
         abortRef.current = null;
         return resume();
       }
-      const body = { model: s.model, messages, temperature: 0.6, max_tokens: s.replyStyle === 'short' ? 300 : 900 };
-      const routes: Array<[string, object, HeadersInit]> = !isSynced()
-        ? [] // the phone's own brains answer below
-        : onPhone()
-          ? [[`${hub()}/v1/chat/completions`, { ...body, model: LOCAL_MODEL }, authHeaders()]] // /omni is the PC's dev proxy only
-          : s.model === LOCAL_MODEL
-          ? [['/v1/chat/completions', body, authHeaders()]]
-          : [
-              // reasoning_effort none: Nemotron otherwise "thinks" silently first
-              // (~1.7s vs 0.6s to first word); every combo model accepts it.
-              ['/omni/v1/chat/completions', { ...body, model: import.meta.env.VITE_ULTRON_CLOUD_MODEL || 'ultron-free', reasoning_effort: 'none' }, {}],
-              // ponytail: local fallback only if the cloud fails before the first token.
-              ['/v1/chat/completions', { ...body, model: LOCAL_MODEL }, authHeaders()],
-            ];
-
-      const alone = isSynced()
-        ? []
-        : phoneRoutes(loadLink(), pcKeys(), messages, image, (await gemmaState()).state === 'ready', { temperature: body.temperature, max_tokens: body.max_tokens });
-      if (runId !== runIdRef.current) return;
-      if (!isSynced() && !alone.length) {
-        historyRef.current.pop();
-        say({ role: 'system', text: 'I need a brain first: link your PC, add a free AI key, or use Gemma on this phone.' });
-        setSetup('start');
-        abortRef.current = null;
-        return resume();
-      }
-
       let full = '';
       let pending = '';
+      let brainError = '';
       say({ role: 'ultron', text: '' });
       // Show and voice text as it arrives, one finished sentence at a time.
       const feed = (delta: string) => {
@@ -1120,9 +1062,9 @@ export function UltronPage() {
         }
       };
       // The brain adds live data, Gmail, PC control, memory and reminders,
-      // streamed so speech starts on the first sentence. If it fails before
-      // answering, we fall back to plain streaming chat below.
-      if (s.model !== LOCAL_MODEL && isSynced()) {
+      // streamed so speech starts on the first sentence. Failure is surfaced;
+      // this request is never redirected to another model.
+      if (connected) {
         try {
           const r = await fetch(hub() + '/v1/ultron/reply/stream', {
             method: 'POST',
@@ -1151,7 +1093,10 @@ export function UltronPage() {
               if (ev.phase === 'start' && visionRef.current && /^(browser_|desktop_|open_app|open_website)/.test(ev.name))
                 visionMini.current?.();
             }
-            else if (ev.type === 'error') orbBeat('errorAt');
+            else if (ev.type === 'error') {
+              brainError = 'Nemotron reported an error while generating the reply.';
+              orbBeat('errorAt');
+            }
           };
           for (;;) {
             const { done, value } = await reader.read();
@@ -1161,55 +1106,25 @@ export function UltronPage() {
             events.forEach(onEvent);
             if (chunk) feed(chunk);
           }
-        } catch {
+        } catch (e) {
           if (runId !== runIdRef.current) return;
+          brainError = e instanceof Error ? e.message : String(e);
         } finally {
           orbRef.current.tools = 0;
           pollRef.current?.(); // "vision mode" and similar commands show at once
         }
       }
-      for (const [url, req, headers] of full ? [] : routes) {
-        try {
-          for await (const { delta } of streamTokens(url, req, abort.signal, headers)) feed(delta);
-          break;
-        } catch (e) {
-          if (runId !== runIdRef.current) return;
-          if (full) break; // never splice a reply from two models
-          // Insert the notice above the (still empty) reply line that deltas fill.
-          const note: Line = { role: 'system', text: `Cloud unavailable, using local model (${(e as Error).message}).` };
-          setLog((l) => [...l.slice(0, -1), note, l[l.length - 1]]);
-        }
-      }
-      // Phone without the PC: each of its brains in turn, until one answers.
-      const reasons: string[] = [];
-      for (const route of alone) {
-        setLocal(route.name === 'Gemma');
-        try {
-          // Gemma gets the short rules and no worked example: every word costs it time.
-          const asked = route.name === 'Gemma' ? [{ role: 'system', content: systemPrompt(s, true) + known + language }, ...historyRef.current.slice(-HISTORY_LIMIT)] : messages;
-          for await (const delta of answer(route, asked, image, abort.signal)) {
-            if (runId !== runIdRef.current) return;
-            feed(delta);
-          }
-          if (full) break;
-          reasons.push(`${route.name} had no answer.`);
-        } catch (e) {
-          if (runId !== runIdRef.current) return;
-          if (full) break; // never splice a reply from two models
-          reasons.push(why(route.name, e));
-        }
-      }
-      if (image && reasons.length && !loadLink().google) reasons.push('A free Google key helps with photos: Settings, AI and keys.');
-      if (alone.length && !full)
-        setLog((l) => [...l.slice(0, -1), { role: 'system', text: [...new Set(reasons)].join(' ') }, l[l.length - 1]]);
       if (!full && runId === runIdRef.current) {
-        // An empty answer means the server heard Ultron's own voice (from this or the
-        // desktop app) and dropped it: take the misheard line back out, quietly.
-        // (Real failures never come back empty: they say sorry or use the local model.)
+        // An empty answer means the server heard Ultron's own voice and dropped it.
         historyRef.current.pop();
-        if (!isSynced()) setLog((l) => l.slice(0, -1)); // standalone: keep the note saying why
-        else setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
+        if (!brainError)
+          setLog((l) => [...l.slice(0, -2), { role: 'system', text: `Ignored “${text}” (my own voice).` }]);
       }
+      if (brainError && runId === runIdRef.current)
+        setLog((l) => [
+          ...(!full ? l.slice(0, -1) : l),
+          { role: 'system', text: `NVIDIA Nemotron is unavailable; no other model was used. ${brainError}` },
+        ]);
       speak(pending);
       await playing;
 
@@ -1451,14 +1366,6 @@ export function UltronPage() {
     saveLink(l);
     void relink();
   };
-  // Gemma takes a while to load: start that now if it is the one that will answer.
-  useEffect(() => {
-    if (link !== 'standalone' || setup) return;
-    const warm = () => void warmGemma(loadLink());
-    warm();
-    window.addEventListener('offline', warm);
-    return () => window.removeEventListener('offline', warm);
-  }, [link, setup]);
   const quiet = phase === 'idle' && !flying && !(pilotCard || support || vision || sheet || showSettings || scan || setup);
   const [news, setNews] = useState<Notes | null>(null); // once after an update
   const updates = useUpdate(quiet && !news);
@@ -1752,7 +1659,6 @@ export function UltronPage() {
         <PhoneHud
           phase={phase}
           linked={link === 'synced'}
-          local={local}
           log={log}
           heard={heardLive}
           callMe={settings.callMe}
@@ -1960,7 +1866,7 @@ export function UltronPage() {
           )}
           <dl>
             <dt>Model</dt>
-            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : settings.model === 'ultron-free' ? 'Cloud · auto-fallback' : 'Local only'}</dd>
+            <dd title={stats?.model}>{stats?.model ? stats.model.split('/').pop() : 'NVIDIA Nemotron'}</dd>
             {stats?.gpu && <><dt>Graphics</dt><dd>{stats.gpu.name}</dd></>}
             <dt>Speed</dt>
             <dd>{!stats ? 'connecting…' : stats.reply_ms ? `${(stats.reply_ms / 1000).toFixed(1)} s to first word` : 'no reply yet'}</dd>
@@ -2287,8 +2193,7 @@ export function UltronPage() {
             <label>
               Brain
               <select value={settings.model} onChange={(e) => update({ model: e.target.value as Settings['model'] })}>
-                <option value="ultron-free">Cloud first (fast, free, auto-fallback)</option>
-                <option value="qwen3.5:2b">Local only (private, slower)</option>
+                <option value="ultron-free">NVIDIA Nemotron (requires connected PC)</option>
               </select>
             </label>
 

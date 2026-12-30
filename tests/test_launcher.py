@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from types import SimpleNamespace
 
@@ -91,6 +92,53 @@ def test_missing_screen_reader_is_reported(ollama):
     assert (False, "Screen-reading model qwen3.5:2b isn't in this Ollama") in texts(
         launcher.check_local(keys)
     )
+
+
+def test_empty_local_models_disable_ollama_checks(ollama, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("disabled local models must not probe Ollama")
+
+    monkeypatch.setattr(first_run, "ollama_models", forbidden)
+    checks = launcher.check_local(
+        {"OMNIROUTE_LOCAL_FALLBACK": "", "ULTRON_VISION_MODEL": ""}
+    )
+    assert texts(checks) == [
+        (True, "Local Ollama fallback and screen reading are disabled")
+    ]
+
+
+def test_desktop_loader_keeps_local_models_disabled(monkeypatch, tmp_path):
+    from ultron import ultron_desktop
+
+    keys = tmp_path / "cloud-keys.env"
+    keys.write_text(
+        "ULTRON_PROVIDER=nvidia\n"
+        "ULTRON_BRAIN_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b\n"
+        "OMNIROUTE_LOCAL_FALLBACK=\n"
+        "ULTRON_VISION_MODEL=\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ultron_desktop, "KEYS", keys)
+    monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
+    monkeypatch.setenv("OMNIROUTE_LOCAL_FALLBACK", "qwen3.5:2b")
+    monkeypatch.setenv("ULTRON_VISION_MODEL", "qwen3.5:2b")
+    for name in (
+        "OMNIROUTE_SERVER_HOST",
+        "ULTRON_NUM_CTX",
+        "ULTRON_NUM_GPU",
+        "UV_NO_SYNC",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    ultron_desktop.load_env()
+
+    assert os.environ["ULTRON_PROVIDER"] == "nvidia"
+    assert (
+        os.environ["ULTRON_BRAIN_MODEL"]
+        == "nvidia/nemotron-3.5-lightning-30b-a3b"
+    )
+    assert os.environ["OMNIROUTE_LOCAL_FALLBACK"] == ""
+    assert os.environ["ULTRON_VISION_MODEL"] == ""
 
 
 def test_no_ollama_is_reported(ollama):
@@ -519,7 +567,7 @@ def start(monkeypatch, tmp_path):
         "app_starts": 0,
     }
     monkeypatch.setattr(first_run, "ensure", lambda **kw: tmp_path / "keys.env")
-    monkeypatch.setattr(first_run, "read_keys", lambda: {})
+    monkeypatch.setattr(first_run, "read_keys", lambda path=None: {})
     for check in ("check_ai", "check_local"):
         monkeypatch.setattr(launcher, check, lambda keys: [])
     monkeypatch.setattr(launcher, "check_install", lambda: [])
@@ -629,7 +677,7 @@ def test_start_ultron_cmd_runs_the_module(monkeypatch, tmp_path):
     import warnings
 
     monkeypatch.setattr(first_run, "ensure", lambda **kw: tmp_path / "keys.env")
-    monkeypatch.setattr(first_run, "read_keys", lambda: {})
+    monkeypatch.setattr(first_run, "read_keys", lambda path=None: {})
     monkeypatch.setattr(first_run, "omniroute_installed", lambda: True)
     monkeypatch.setattr(first_run, "ollama_models", lambda url=None: ["qwen3.5:2b"])
     monkeypatch.setattr(launcher.sys, "argv", ["launcher", "--no-start"])

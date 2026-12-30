@@ -37,7 +37,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import voice_id
+from ultron import first_run, voice_id
 from ultron.core.paths import get_config_dir
 from ultron.core.utils import open_browser
 
@@ -113,9 +113,11 @@ def load_env() -> None:
         for line in KEYS.read_text(encoding="utf-8-sig").splitlines():
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
-                k, v = line.split("=", 1)
-                if v.strip():
-                    os.environ[k.strip()] = v.strip()
+                key, value = line.split("=", 1)
+                value = value.strip()
+                name = key.strip()
+                if value or name in first_run.LOCAL_KEYS:
+                    os.environ[name] = value
     except OSError:
         log.warning("No key file at %s", KEYS)
 

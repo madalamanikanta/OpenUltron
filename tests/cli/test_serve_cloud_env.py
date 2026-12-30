@@ -44,3 +44,19 @@ def test_serve_reads_project_env_without_overriding_process_env(
     assert os.environ["NVIDIA_API_KEY"] == "nvapi-project-key"
     assert os.environ["ULTRON_PROVIDER"] == "nvidia"
     assert os.environ["ZZ_ENV_PRIORITY"] == "process"
+
+
+def test_serve_keeps_explicitly_empty_local_model_settings(monkeypatch, tmp_path):
+    monkeypatch.setattr(paths, "get_config_dir", lambda: tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "cloud-keys.env").write_text(
+        "OMNIROUTE_LOCAL_FALLBACK=\nULTRON_VISION_MODEL=\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("OMNIROUTE_LOCAL_FALLBACK", raising=False)
+    monkeypatch.delenv("ULTRON_VISION_MODEL", raising=False)
+
+    importlib.import_module("ultron.cli.serve")._load_cloud_env()
+
+    assert os.environ["OMNIROUTE_LOCAL_FALLBACK"] == ""
+    assert os.environ["ULTRON_VISION_MODEL"] == ""
